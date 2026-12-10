@@ -24,9 +24,6 @@ jobs:
         with:
           distribution: temurin
           java-version: 21
-      - uses: android-actions/setup-android@v3
-      - name: Install Android SDK platform
-        run: sdkmanager --install "platforms;android-37" "platform-tools"
       - name: Install JavaScript dependencies
         run: npm install --no-audit --no-fund
       - name: Generate Capacitor Android project
