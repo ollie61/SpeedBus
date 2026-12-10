@@ -1,0 +1,8 @@
+{
+  "appId": "ca.ollie61.speedbus",
+  "appName": "SpeedBus",
+  "webDir": "www",
+  "android": {
+    "useLegacyBridge": true
+  }
+}
