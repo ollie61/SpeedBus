@@ -7,7 +7,7 @@
     "build:android": "node scripts/build-android.js",
     "android:init": "npm run build:android && cap add android",
     "android:sync": "npm run build:android && cap sync android",
-    "android:build": "npm run android:sync && cd android && ./gradlew assembleDebug",
+    "android:build": "npm run android:sync && node scripts/build-apk.js",
     "android:open": "cap open android"
   },
   "dependencies": {
