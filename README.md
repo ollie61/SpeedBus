@@ -8,7 +8,7 @@ The Android build wraps the same web interface in Capacitor and uses Android's f
 
 ### Build the Android app
 
-Install Node.js 22 or later, Android Studio 2026.1.4 or later, and Android SDK Platform 37 or later. From the repository root, run:
+Install Node.js 24 or later, Android Studio 2026.1.4 or later, and Android SDK Platform 37 or later. From the repository root, run:
 
 ```sh
 npm install
