@@ -14,6 +14,8 @@
         // ---------- state ----------
         var tracking = false;
         var watchId = null;
+        var nativeWatchId = null;
+        var startPending = false;
         var wakeLock = null;
 
         var displayKmh = 0;   // smoothed speed shown by needle/readout
@@ -48,6 +50,7 @@
         var toggleBtn = document.getElementById("toggleBtn");
         var toggleBtnLabel = document.getElementById("toggleBtnLabel");
         var tripCommentInput = document.getElementById("tripComment");
+        var backgroundNote = document.getElementById("backgroundNote");
         var addCommentBtn = document.getElementById("addCommentBtn");
         var commentList = document.getElementById("commentList");
         var msg = document.getElementById("msg");
@@ -352,8 +355,57 @@
           }
         }
 
+        // ---------- native background location ----------
+        function getNativeLocationBridge() {
+          var bridge = window.SpeedBusNativeBridge;
+          return bridge && bridge.isNative && bridge.BackgroundGeolocation ? bridge : null;
+        }
+        function stopNativeLocationWatcher(id) {
+          var bridge = getNativeLocationBridge();
+          if (!bridge || !id) return;
+          try {
+            bridge.BackgroundGeolocation.removeWatcher({ id: id }).catch(function () {});
+          } catch (e) {}
+        }
+        function startNativeLocationWatcher(bridge) {
+          bridge.BackgroundGeolocation.addWatcher({
+            backgroundMessage: "SpeedBus is recording this trip. Tap to return and stop recording.",
+            backgroundTitle: "SpeedBus trip recording",
+            requestPermissions: true,
+            stale: false,
+            distanceFilter: 0
+          }, function (location, error) {
+            if (error) {
+              if (error.code === "NOT_AUTHORIZED") onError({ code: 1 });
+              else setStatus("wait", "Waiting for a background GPS fix");
+              return;
+            }
+            if (!location) return;
+            onPosition({
+              coords: {
+                latitude: location.latitude,
+                longitude: location.longitude,
+                accuracy: location.accuracy,
+                speed: location.speed
+              },
+              timestamp: location.time || Date.now()
+            });
+          }).then(function (id) {
+            if (!tracking || !trip) {
+              bridge.BackgroundGeolocation.removeWatcher({ id: id }).catch(function () {});
+              return;
+            }
+            nativeWatchId = id;
+          }).catch(function (error) {
+            if (!tracking || !trip) return;
+            setStatus("err", "Background location unavailable");
+            showMsg("Background location unavailable", error && error.message ? error.message : "Allow precise location for SpeedBus, then stop this session and start a new trip to retry.");
+          });
+        }
+
         // ---------- wake lock ----------
         function grabWakeLock() {
+          if (getNativeLocationBridge()) return;
           if ("wakeLock" in navigator) {
             navigator.wakeLock.request("screen").then(function (lock) {
               wakeLock = lock;
@@ -362,9 +414,10 @@
         }
         document.addEventListener("visibilitychange", function () {
           if (!tracking) return;
+          var nativeBridge = getNativeLocationBridge();
           if (document.visibilityState === "hidden") {
             trip.lastVisibleAt = Date.now();
-            setStatus("wait", "Page hidden — GPS may pause while the phone is locked");
+            setStatus(nativeBridge ? "live" : "wait", nativeBridge ? "Trip recording continues in the background" : "Page hidden — GPS may pause while the phone is locked");
             saveActive();
           } else {
             if (trip.lastVisibleAt && Date.now() - trip.lastVisibleAt > 15000) {
@@ -377,7 +430,8 @@
         });
 
         // ---------- start / stop ----------
-        function startTracking() {
+        async function startTracking() {
+          if (startPending) return;
           var route = busRouteInput.value.trim();
           if (!route) {
             showMsg("Bus route required", "Enter the bus route before starting a trip.");
@@ -402,7 +456,21 @@
             directionInput.focus();
             return;
           }
-          var canTrackLocation = "geolocation" in navigator;
+          var nativeBridge = getNativeLocationBridge();
+          var canTrackLocation = !!nativeBridge || "geolocation" in navigator;
+          var notificationPermissionGranted = true;
+          if (nativeBridge && nativeBridge.requestNotificationPermission) {
+            startPending = true;
+            toggleBtn.disabled = true;
+            try {
+              notificationPermissionGranted = await nativeBridge.requestNotificationPermission();
+            } catch (error) {
+              notificationPermissionGranted = false;
+            } finally {
+              startPending = false;
+              toggleBtn.disabled = false;
+            }
+          }
           hideMsg();
           if (!trip) {
             maxKmh = 0; distM = 0; brakeCount = 0; lastBrakeAt = 0; recent = []; displayedTrip = null;
@@ -422,7 +490,17 @@
           renderComments();
           timerId = setInterval(function () { renderStats(); saveActive(); }, 5000);
           saveActive();
-          if (canTrackLocation) {
+          if (nativeBridge) {
+            if (!notificationPermissionGranted) {
+              showMsg("Notification permission is off", "Android may limit the recording notice. Enable notifications for SpeedBus to see when background tracking is active.");
+            }
+            try {
+              startNativeLocationWatcher(nativeBridge);
+            } catch (error) {
+              setStatus("err", "Background location unavailable");
+              showMsg("Background location unavailable", error && error.message ? error.message : "Allow location access for SpeedBus, then stop this session and start a new trip to retry.");
+            }
+          } else if (canTrackLocation) {
             try {
               watchId = navigator.geolocation.watchPosition(onPosition, onError, {
                 enableHighAccuracy: true,
@@ -441,6 +519,7 @@
           if (!trip) return;
           tracking = false;
           if (watchId !== null) { navigator.geolocation.clearWatch(watchId); watchId = null; }
+          if (nativeWatchId !== null) { stopNativeLocationWatcher(nativeWatchId); nativeWatchId = null; }
           if (timerId) { clearInterval(timerId); timerId = null; }
           if (wakeLock) { try { wakeLock.release(); } catch (e) {} wakeLock = null; }
           targetKmh = 0;
@@ -865,10 +944,16 @@
         }
 
         window.addEventListener("pagehide", function () {
-          if (tracking && trip) finishTrip(true, "Page was closed, reloaded, or suspended", "Trip saved as interrupted");
+          if (!tracking || !trip) return;
+          if (getNativeLocationBridge()) saveActive();
+          else finishTrip(true, "Page was closed, reloaded, or suspended", "Trip saved as interrupted");
         });
 
         // ---------- init ----------
+        var nativeBridgeAtInit = getNativeLocationBridge();
+        if (nativeBridgeAtInit && backgroundNote) {
+          backgroundNote.textContent = "The Android recording service can continue while SpeedBus is in the background. Keep the SpeedBus recording notification visible and return to the app to stop the trip.";
+        }
         savedTrips = storageRead(STORAGE_KEY, []);
         if (!Array.isArray(savedTrips)) savedTrips = [];
         displayedTrip = null;
@@ -902,7 +987,7 @@
 
 
 // Register the offline app shell. Trip data remains in local browser storage.
-if ("serviceWorker" in navigator) {
+if ("serviceWorker" in navigator && !(window.SpeedBusNativeBridge && window.SpeedBusNativeBridge.isNative)) {
   window.addEventListener("load", function () {
     navigator.serviceWorker.register("./service-worker.js").catch(function () {});
   });

@@ -1,4 +1,4 @@
-const CACHE_NAME = "speedbus-shell-v0.2.6";
+const CACHE_NAME = "speedbus-shell-v0.3.0";
 const APP_SHELL = [
   "./",
   "./index.html",
