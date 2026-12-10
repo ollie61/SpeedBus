@@ -24,4 +24,4 @@ On first use, allow precise location and notifications. Start a trip while Speed
 
 The root website remains a standalone web/PWA deployment; the generated Android files do not replace it. A browser may pause GPS updates when its page is hidden or the screen is off, so background recording is supported by the Android app build rather than guaranteed by the PWA.
 
-To build an installable debug APK in GitHub, open **Actions**, run **Build Android debug APK**, then download the `speedbus-android-debug` artifact.
+After merging this change to the default branch, build an installable debug APK in GitHub by opening **Actions**, running **Build Android debug APK**, then downloading the `speedbus-android-debug` artifact.
